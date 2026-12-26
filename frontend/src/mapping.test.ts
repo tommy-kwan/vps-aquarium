@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   cpuToSpeedFactor,
+  EXITED_MIN_SIZE_PX,
+  fallbackAppearance,
   formatBytes,
   formatUptime,
   memoryToSizePx,
@@ -34,6 +36,33 @@ describe('frontend mapping helpers', () => {
     expect(resolveDisplayStatus('restarting', 'starting')).toBe('restarting');
     expect(resolveDisplayStatus('running', 'unhealthy')).toBe('unhealthy');
     expect(resolveDisplayStatus('running', 'healthy')).toBe('healthy');
+  });
+
+  it('keeps exited fallback fish clearly visible with zero speed', () => {
+    const app = fallbackAppearance({
+      id: 'x1',
+      name: 'old-exited-worker',
+      image: 'python:3.12',
+      state: 'exited',
+      health: 'none',
+      status_text: 'Exited (0)',
+      cpu_percent: 0,
+      memory_used_bytes: 0,
+      memory_limit_bytes: 0,
+      network_rx_bytes_per_sec: 0,
+      network_tx_bytes_per_sec: 0,
+      block_read_bytes: null,
+      block_write_bytes: null,
+      restart_count: 0,
+      uptime_seconds: 0,
+      nickname: null,
+      favorite: false,
+      appearance: null,
+    });
+    expect(app.display_status).toBe('exited');
+    expect(app.size_px).toBeGreaterThanOrEqual(EXITED_MIN_SIZE_PX);
+    expect(app.speed_factor).toBe(0);
+    expect(app.tail_freq_hz).toBe(0);
   });
 
   it('formats bytes, uptime, and truncated labels cleanly', () => {

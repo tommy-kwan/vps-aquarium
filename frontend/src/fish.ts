@@ -1,4 +1,4 @@
-import { fallbackAppearance, matchesFilter, stableHash } from './mapping';
+import { EXITED_MIN_SIZE_PX, fallbackAppearance, matchesFilter, resolveDisplayStatus, stableHash } from './mapping';
 import type {
   Bubble,
   ContainerSample,
@@ -39,6 +39,38 @@ export function syncFishEntities(
     .sort((a, b) => b - a);
   const bigThreshold = sortedMems[Math.max(0, Math.floor(sortedMems.length * 0.2) - 1)] ?? 500_000_000;
 
+  // Assign deterministic stratified home slots so fish spread evenly across left, centre, right, and depth
+  const sortedRunning = containers
+    .filter((c) => (c.appearance?.display_status ?? resolveDisplayStatus(c.state, c.health)) !== 'exited')
+    .sort((a, b) => stableHash(`${a.image}|${a.name}`) - stableHash(`${b.image}|${b.name}`) || a.id.localeCompare(b.id));
+  const sortedExited = containers
+    .filter((c) => (c.appearance?.display_status ?? resolveDisplayStatus(c.state, c.health)) === 'exited')
+    .sort((a, b) => stableHash(`${a.image}|${a.name}`) - stableHash(`${b.image}|${b.name}`) || a.id.localeCompare(b.id));
+
+  const homeSlotMap = new Map<string, { homeX: number; homeY: number; depth: number; dir: 1 | -1 }>();
+  const nRun = sortedRunning.length;
+  for (let i = 0; i < nRun; i++) {
+    const c = sortedRunning[i];
+    const h = stableHash(`${c.image}|${c.name}`);
+    const jitterX = (((h & 0xff) / 255) - 0.5) * (0.6 / Math.max(nRun, 1));
+    const homeX = Math.max(0.06, Math.min(0.94, 0.06 + ((i + 0.5) / Math.max(nRun, 1)) * 0.88 + jitterX));
+    // Golden-ratio vertical spread so adjacent horizontal slots occupy varied depths
+    const fracY = (i * 0.61803398875 + (((h >>> 8) & 0xff) / 255) * 0.12) % 1;
+    const homeY = 0.14 + fracY * 0.62;
+    const depth = 0.44 + ((i * 0.38196601125 + (((h >>> 16) & 0xff) / 255) * 0.1) % 1) * 0.52;
+    const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+    homeSlotMap.set(c.id, { homeX, homeY, depth, dir });
+  }
+  const nExit = sortedExited.length;
+  for (let i = 0; i < nExit; i++) {
+    const c = sortedExited[i];
+    const h = stableHash(`${c.image}|${c.name}`);
+    const homeX = nExit === 1
+      ? 0.14 + ((h & 0xff) / 255) * 0.72
+      : 0.09 + ((i + 0.5) / nExit) * 0.82;
+    homeSlotMap.set(c.id, { homeX, homeY: 0.9, depth: 0.5, dir: i % 2 === 0 ? 1 : -1 });
+  }
+
   const seen = new Set<string>();
   const list: FishEntity[] = [];
 
@@ -46,38 +78,35 @@ export function syncFishEntities(
     seen.add(sample.id);
     const appearance = sample.appearance ?? fallbackAppearance(sample);
     const isMatch = matchesFilter(sample, appearance.display_status, filter, query, bigThreshold);
+    const effectiveSize =
+      appearance.display_status === 'exited'
+        ? Math.max(appearance.size_px, EXITED_MIN_SIZE_PX)
+        : appearance.size_px;
+    const slot = homeSlotMap.get(sample.id) ?? { homeX: 0.5, homeY: 0.45, depth: 0.7, dir: 1 as const };
 
     let entity = existing.get(sample.id);
     if (!entity) {
       const h = stableHash(`${sample.image}|${sample.name}`);
-      const fx = 0.08 + ((h & 0xff) / 255) * 0.84;
-      const fy =
-        appearance.display_status === 'exited'
-          ? sandTop + 4
-          : 0.14 + (((h >>> 8) & 0xff) / 255) * 0.62;
-      const depth =
-        appearance.species === 'whale'
-          ? 0.92
-          : 0.48 + (((h >>> 16) & 0xff) / 255) * 0.5;
-      const dir: 1 | -1 = (h & 1) === 0 ? 1 : -1;
+      const depth = appearance.species === 'whale' ? 0.94 : slot.depth;
 
       entity = {
         sample,
         appearance,
-        x: fx * Math.max(width, 320),
-        y: appearance.display_status === 'exited' ? sandTop + 4 : fy * Math.max(height, 240),
-        homeY: 0.16 + (((h >>> 12) & 0xff) / 255) * 0.60,
-        vx: dir * (12 + appearance.speed_factor * 14),
+        x: slot.homeX * Math.max(width, 320),
+        y: appearance.display_status === 'exited' ? sandTop + 10 : slot.homeY * Math.max(height, 240),
+        homeX: slot.homeX,
+        homeY: slot.homeY,
+        vx: slot.dir * (12 + appearance.speed_factor * 14),
         vy: 0,
         depth,
-        facing: dir,
+        facing: slot.dir,
         tailPhase: (h % 628) / 100,
         wobblePhase: ((h >>> 4) % 628) / 100,
         startleTimer: 0,
         bubbleTimer: Math.random() * 2,
         zzzTimer: Math.random() * 3,
-        targetSize: appearance.size_px,
-        currentSize: appearance.size_px,
+        targetSize: effectiveSize,
+        currentSize: effectiveSize,
         matchesFilter: isMatch,
         selected: sample.id === selectedId,
         hovered: false,
@@ -86,7 +115,9 @@ export function syncFishEntities(
     } else {
       entity.sample = sample;
       entity.appearance = appearance;
-      entity.targetSize = appearance.size_px;
+      entity.homeX = slot.homeX;
+      entity.homeY = slot.homeY;
+      entity.targetSize = effectiveSize;
       entity.matchesFilter = isMatch;
       entity.selected = sample.id === selectedId;
     }
@@ -137,7 +168,9 @@ export function stepSimulation(fishes: FishEntity[], dt: number, sim: SimContext
     if (f.startleTimer > 0) f.startleTimer = Math.max(0, f.startleTimer - safeDt);
 
     if (status === 'exited') {
-      f.y += (sim.sandTop + 2 - f.y) * Math.min(1, safeDt * 5);
+      const targetX = Math.max(36, Math.min(sim.width - 36, (f.homeX ?? 0.5) * sim.width));
+      f.x += (targetX - f.x) * Math.min(1, safeDt * 3);
+      f.y += (sim.sandTop + 10 - f.y) * Math.min(1, safeDt * 5);
       f.vx = 0;
       f.vy = 0;
       continue;
@@ -187,8 +220,22 @@ export function stepSimulation(fishes: FishEntity[], dt: number, sim: SimContext
       const targetY = Math.min(sim.sandTop - f.currentSize * 0.65 - 20, Math.max(76, bandRatio * sim.height));
       f.vy += (targetY - f.y) * 0.55 * safeDt;
     } else {
-      // Gentle vertical wandering
-      f.vy += Math.sin(f.wobblePhase * 0.6) * 14 * safeDt;
+      // Gentle vertical wandering around the fish's home depth band
+      const bandRatio = f.homeY ?? 0.46;
+      const targetY = Math.min(sim.sandTop - f.currentSize * 0.55 - 16, Math.max(66, bandRatio * sim.height));
+      f.vy += ((targetY - f.y) * 0.35 + Math.sin(f.wobblePhase * 0.6) * 18) * safeDt;
+    }
+
+    // Gentle home-band horizontal roaming so the school stays distributed across the entire tank
+    if (f.homeX !== undefined && f.startleTimer <= 0 && activePellets.length === 0) {
+      const homePx = f.homeX * sim.width;
+      const bandHalf = isIdle ? sim.width * 0.08 : sim.width * 0.13;
+      const dxHome = homePx - f.x;
+      if (Math.abs(dxHome) > bandHalf) {
+        const excess = Math.abs(dxHome) - bandHalf;
+        const turnForce = Math.min(excess / 60, 1.0) * Math.max(60, baseSpeed * 2.2);
+        f.vx += Math.sign(dxHome) * turnForce * safeDt;
+      }
     }
 
     // Gentle pointer/touch current avoidance
@@ -220,14 +267,14 @@ export function stepSimulation(fishes: FishEntity[], dt: number, sim: SimContext
       }
     }
 
-    // Keep speed near target cruising speed
+    // Keep speed near target cruising speed without biasing zero velocity to the right
     const speed = Math.hypot(f.vx, f.vy);
     const maxSpeed = Math.max(18, baseSpeed * 1.55);
     if (speed > maxSpeed) {
       f.vx = (f.vx / speed) * maxSpeed;
       f.vy = (f.vy / speed) * maxSpeed;
     } else if (speed < baseSpeed * 0.55) {
-      const dir = f.vx >= 0 ? 1 : -1;
+      const dir = Math.abs(f.vx) > 0.5 ? (f.vx > 0 ? 1 : -1) : f.facing;
       f.vx += dir * baseSpeed * 0.45 * safeDt;
     }
 

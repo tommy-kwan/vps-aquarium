@@ -176,7 +176,8 @@ def build_container_sample(
 class DockerProxyCollector:
     """Read-only collector talking to a restricted docker-socket-proxy over HTTP.
 
-    Only issues GET requests to /containers/json and /containers/{id}/stats.
+    Issues GET requests to /containers/json, /containers/{id}/stats, and
+    (optionally, when INFO=1) /info to read host MemTotal.
     Has no write methods (start/stop/restart/exec/logs) by design.
     """
 
@@ -184,6 +185,28 @@ class DockerProxyCollector:
         self.proxy_url = proxy_url.rstrip("/")
         self.timeout = timeout_seconds
         self._prev_net: dict[str, tuple[int, int, float]] = {}
+        self._host_mem_total: int | None = None
+        self._last_info_attempt_at: float = 0.0
+
+    async def _fetch_host_memory_total(self, client: httpx.AsyncClient, now: float) -> int:
+        """Return host physical RAM from Docker /info MemTotal, or 0 if unavailable."""
+        if self._host_mem_total is not None and self._host_mem_total > 0:
+            return self._host_mem_total
+        # Avoid hammering /info on every poll when socket-proxy has INFO=0
+        if self._last_info_attempt_at > 0 and (now - self._last_info_attempt_at) < 60.0:
+            return 0
+        self._last_info_attempt_at = now
+        try:
+            iresp = await client.get("/info")
+            if iresp.status_code == 200:
+                info = iresp.json()
+                mem_total = int(info.get("MemTotal") or 0)
+                if mem_total > 0:
+                    self._host_mem_total = mem_total
+                    return mem_total
+        except (httpx.HTTPError, ValueError, TypeError):
+            pass
+        return 0
 
     async def collect(self, fish_meta: dict[str, dict] | None = None) -> TankSnapshot:
         now = time.time()
@@ -191,6 +214,7 @@ class DockerProxyCollector:
             resp = await client.get("/containers/json", params={"all": "1"})
             resp.raise_for_status()
             summaries: list[dict[str, Any]] = resp.json()
+            host_mem_total = await self._fetch_host_memory_total(client, now)
 
             sem = asyncio.Semaphore(8)
 
@@ -212,7 +236,7 @@ class DockerProxyCollector:
         containers: list[ContainerSample] = []
         running = unhealthy = restarting = exited = 0
         total_cpu = 0.0
-        total_mem = total_mem_limit = 0
+        total_mem = 0
 
         for summary, stats in results:
             cid = str(summary.get("Id") or "")[:12]
@@ -237,14 +261,13 @@ class DockerProxyCollector:
                 unhealthy += 1
             total_cpu += sample.cpu_percent
             total_mem += sample.memory_used_bytes
-            total_mem_limit += sample.memory_limit_bytes
 
         totals = TankTotals(
             containers_running=running,
             containers_total=len(containers),
             total_cpu_percent=round(total_cpu, 2),
             total_memory_used_bytes=total_mem,
-            total_memory_limit_bytes=total_mem_limit,
+            total_memory_limit_bytes=host_mem_total,
             unhealthy_count=unhealthy,
             restarting_count=restarting,
             exited_count=exited,

@@ -3,6 +3,7 @@ import { startleNear, stepSimulation, syncFishEntities } from './fish';
 import {
   cpuToSpeedFactor,
   cpuToTailFreqHz,
+  EXITED_MIN_SIZE_PX,
   formatBytes,
   formatRate,
   formatUptime,
@@ -131,9 +132,13 @@ function applySnapshot(snap: TankSnapshot): void {
 
   statRunning.textContent = `${snap.totals.containers_running}/${snap.totals.containers_total}`;
   statCpu.textContent = guestMode ? 'hidden' : `${snap.totals.total_cpu_percent.toFixed(0)}%`;
-  statMem.textContent = guestMode
-    ? 'hidden'
-    : `${formatBytes(snap.totals.total_memory_used_bytes)} / ${formatBytes(snap.totals.total_memory_limit_bytes)}`;
+  if (guestMode) {
+    statMem.textContent = 'hidden';
+  } else if (snap.totals.total_memory_limit_bytes > 0) {
+    statMem.textContent = `${formatBytes(snap.totals.total_memory_used_bytes)} / ${formatBytes(snap.totals.total_memory_limit_bytes)}`;
+  } else {
+    statMem.textContent = `${formatBytes(snap.totals.total_memory_used_bytes)} used`;
+  }
   statUnhealthy.textContent = String(snap.totals.unhealthy_count);
   statUpdated.textContent = new Date(snap.timestamp * 1000).toLocaleTimeString([], {
     hour: '2-digit',
@@ -232,6 +237,22 @@ function dropFood(x: number): void {
   feedToastTimer = window.setTimeout(() => feedToast.classList.add('hidden'), 2600);
 }
 
+function showTooltip(hit: FishEntity, nx: number, ny: number): void {
+  const c = hit.sample;
+  const fullName = c.nickname ? `${c.nickname} (${c.name})` : c.name;
+  tooltip.classList.remove('hidden');
+  tooltip.textContent = guestMode
+    ? fullName
+    : `${fullName} • ${c.cpu_percent.toFixed(1)}% CPU • ${formatBytes(c.memory_used_bytes)}`;
+  const tw = tooltip.offsetWidth || 200;
+  const th = tooltip.offsetHeight || 28;
+  const maxLeft = Math.max(8, width - tw - 8);
+  const left = nx + 14 + tw > width - 8 ? Math.max(8, nx - tw - 12) : Math.min(maxLeft, Math.max(8, nx + 14));
+  const top = Math.min(Math.max(8, height - th - 8), Math.max(8, ny - th - 8));
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
 // Canvas interactions
 canvas.addEventListener('pointermove', (e) => {
   const rect = canvas.getBoundingClientRect();
@@ -248,13 +269,7 @@ canvas.addEventListener('pointermove', (e) => {
 
   if (hit) {
     canvas.style.cursor = 'pointer';
-    const c = hit.sample;
-    tooltip.classList.remove('hidden');
-    tooltip.textContent = guestMode
-      ? c.nickname || c.name
-      : `${c.nickname || c.name} • ${c.cpu_percent.toFixed(1)}% CPU • ${formatBytes(c.memory_used_bytes)}`;
-    tooltip.style.left = `${Math.min(width - 220, Math.max(8, nx + 14))}px`;
-    tooltip.style.top = `${Math.max(8, ny - 34)}px`;
+    showTooltip(hit, nx, ny);
   } else {
     canvas.style.cursor = 'crosshair';
     tooltip.classList.add('hidden');
@@ -275,13 +290,7 @@ canvas.addEventListener('pointerdown', (e) => {
   longPressTimer = window.setTimeout(() => {
     const hit = hitTestFish(nx, ny);
     if (hit) {
-      const c = hit.sample;
-      tooltip.classList.remove('hidden');
-      tooltip.textContent = guestMode
-        ? c.nickname || c.name
-        : `${c.nickname || c.name} • ${c.cpu_percent.toFixed(1)}% CPU • ${formatBytes(c.memory_used_bytes)}`;
-      tooltip.style.left = `${Math.min(width - 220, Math.max(8, nx + 10))}px`;
-      tooltip.style.top = `${Math.max(8, ny - 38)}px`;
+      showTooltip(hit, nx, ny);
     }
   }, 450);
 });
@@ -460,7 +469,10 @@ timelineScrubber.addEventListener('input', () => {
       const app = c.appearance
         ? {
             ...c.appearance,
-            size_px: memoryToSizePx(b.memory_used_bytes),
+            size_px:
+              c.appearance.display_status === 'exited'
+                ? Math.max(memoryToSizePx(b.memory_used_bytes), EXITED_MIN_SIZE_PX)
+                : memoryToSizePx(b.memory_used_bytes),
             speed_factor: cpuToSpeedFactor(b.cpu_percent),
             tail_freq_hz: cpuToTailFreqHz(b.cpu_percent),
           }

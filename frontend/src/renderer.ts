@@ -124,10 +124,13 @@ export function renderTank(ctx: CanvasRenderingContext2D, opts: RenderOptions): 
     return a.depth - b.depth;
   });
 
-  // Draw fish
+  // Draw fish bodies first
   for (const f of sorted) {
-    drawFish(ctx, f, time, isNight, opts.showLabels);
+    drawFish(ctx, f, time, isNight);
   }
+
+  // Dedicated label pass with priority ordering and overlap culling
+  drawLabels(ctx, sorted, width, height, opts.showLabels);
 
   // Bubbles & Zzz
   for (const b of opts.bubbles) {
@@ -207,7 +210,6 @@ function drawFish(
   f: FishEntity,
   time: number,
   isNight: boolean,
-  showLabels: boolean,
 ): void {
   const { appearance, sample } = f;
   const r = f.currentSize * 0.5;
@@ -293,6 +295,11 @@ function drawFish(
   ctx.beginPath();
   ctx.ellipse(0, 0, bodyRx, bodyRy, 0, 0, Math.PI * 2);
   ctx.fill();
+  if (status === 'exited') {
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
 
   // Belly / secondary highlight
   ctx.fillStyle = appearance.secondary_color;
@@ -370,25 +377,105 @@ function drawFish(
     ctx.restore();
   }
 
-  // Name label beneath the fish
-  if (showLabels && f.matchesFilter) {
-    const displayName = sample.favorite
-      ? `★ ${sample.nickname || sample.name}`
-      : sample.nickname || sample.name;
-    const text = truncateLabel(displayName, 16);
-    ctx.save();
-    ctx.font = '600 11px system-ui, sans-serif';
+  ctx.restore();
+}
+
+interface LabelBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+function labelPriority(f: FishEntity): number {
+  if (f.selected) return 1000;
+  if (f.hovered) return 900;
+  const status = f.appearance.display_status;
+  if (status === 'unhealthy') return 700;
+  if (status === 'restarting') return 600;
+  if (f.sample.favorite) return 500;
+  if (status === 'exited') return 400;
+  return 100 + Math.min(200, f.currentSize * 2);
+}
+
+function drawLabels(
+  ctx: CanvasRenderingContext2D,
+  fishes: FishEntity[],
+  width: number,
+  height: number,
+  showLabels: boolean,
+): void {
+  const candidates = fishes
+    .filter((f) => f.selected || f.hovered || (showLabels && f.matchesFilter))
+    .sort((a, b) => {
+      const pa = labelPriority(a);
+      const pb = labelPriority(b);
+      if (pa !== pb) return pb - pa;
+      return a.sample.name.localeCompare(b.sample.name);
+    });
+
+  if (candidates.length === 0) return;
+
+  const placed: LabelBox[] = [];
+  const padX = 4;
+  const padY = 2;
+
+  ctx.save();
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (const f of candidates) {
+    const { sample } = f;
+    const isFocused = f.selected || f.hovered;
+    const baseName =
+      isFocused && sample.nickname
+        ? `${sample.nickname} (${sample.name})`
+        : sample.nickname || sample.name;
+    const displayName = sample.favorite ? `★ ${baseName}` : baseName;
+    const text = isFocused ? displayName : truncateLabel(displayName, 22);
+
     const tw = ctx.measureText(text).width;
-    const ly = r * 0.92 + 11;
-    ctx.fillStyle = 'rgba(2, 18, 35, 0.58)';
+    const boxW = tw + 10;
+    const boxH = 15;
+    const r = f.currentSize * 0.5;
+
+    let cx = f.x;
+    cx = Math.max(4 + boxW / 2, Math.min(width - 4 - boxW / 2, cx));
+    let cy = f.y + r * 0.92 + 11;
+    cy = Math.max(4 + boxH / 2, Math.min(height - 3 - boxH / 2, cy));
+
+    const box: LabelBox = {
+      x1: cx - boxW / 2 - padX,
+      y1: cy - boxH / 2 - padY,
+      x2: cx + boxW / 2 + padX,
+      y2: cy + boxH / 2 + padY,
+    };
+
+    if (!isFocused) {
+      let overlaps = false;
+      for (const p of placed) {
+        if (box.x1 < p.x2 && box.x2 > p.x1 && box.y1 < p.y2 && box.y2 > p.y1) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+    }
+
+    placed.push(box);
+
+    ctx.fillStyle = isFocused ? 'rgba(2, 18, 35, 0.92)' : 'rgba(2, 18, 35, 0.64)';
     ctx.beginPath();
-    ctx.roundRect(-tw / 2 - 5, ly - 8, tw + 10, 15, 6);
+    ctx.roundRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH, 6);
     ctx.fill();
+    if (isFocused) {
+      ctx.strokeStyle = f.selected ? '#fde047' : 'rgba(248, 250, 252, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
     ctx.fillStyle = sample.favorite ? '#fde047' : '#f1f5f9';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, ly);
-    ctx.restore();
+    ctx.fillText(text, cx, cy + 0.5);
   }
 
   ctx.restore();

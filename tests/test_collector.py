@@ -86,3 +86,89 @@ def test_parse_helpers_handle_missing_fields() -> None:
     assert parse_health_from_status("Up 3 hours (unhealthy)") == "unhealthy"
     assert parse_health_from_status("Up 3 hours (health: starting)") == "starting"
     assert parse_health_from_status("Up 3 hours") == "none"
+
+
+async def test_proxy_collector_uses_host_mem_total_not_container_sum(monkeypatch) -> None:
+    import httpx
+    from backend.collector import DockerProxyCollector
+
+    gb = 1024 * 1024 * 1024
+    host_ram = 16 * gb
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/containers/json":
+            return httpx.Response(
+                200,
+                json=[
+                    {"Id": "aaa111222333", "Names": ["/app-1"], "Image": "python:3.12", "State": "running", "Status": "Up 1h (healthy)"},
+                    {"Id": "bbb111222333", "Names": ["/app-2"], "Image": "python:3.12", "State": "running", "Status": "Up 1h (healthy)"},
+                ],
+            )
+        if request.url.path == "/info":
+            return httpx.Response(200, json={"MemTotal": host_ram})
+        if request.url.path.endswith("/stats"):
+            return httpx.Response(
+                200,
+                json={
+                    "memory_stats": {"usage": 2 * gb, "limit": host_ram, "stats": {}},
+                    "cpu_stats": {},
+                    "precpu_stats": {},
+                    "networks": {},
+                },
+            )
+        return httpx.Response(404)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+    collector = DockerProxyCollector("http://docker-proxy:2375")
+    snap = await collector.collect()
+    assert snap.totals.total_memory_used_bytes == 4 * gb
+    assert snap.totals.total_memory_limit_bytes == host_ram
+
+
+async def test_proxy_collector_returns_zero_limit_when_info_forbidden(monkeypatch) -> None:
+    import httpx
+    from backend.collector import DockerProxyCollector
+
+    gb = 1024 * 1024 * 1024
+    host_ram = 16 * gb
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/containers/json":
+            return httpx.Response(
+                200,
+                json=[
+                    {"Id": "aaa111222333", "Names": ["/app-1"], "Image": "python:3.12", "State": "running", "Status": "Up 1h (healthy)"},
+                    {"Id": "bbb111222333", "Names": ["/app-2"], "Image": "python:3.12", "State": "running", "Status": "Up 1h (healthy)"},
+                ],
+            )
+        if request.url.path == "/info":
+            return httpx.Response(403, text="Forbidden")
+        if request.url.path.endswith("/stats"):
+            return httpx.Response(
+                200,
+                json={
+                    "memory_stats": {"usage": 2 * gb, "limit": host_ram, "stats": {}},
+                    "cpu_stats": {},
+                    "precpu_stats": {},
+                    "networks": {},
+                },
+            )
+        return httpx.Response(404)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+    collector = DockerProxyCollector("http://docker-proxy:2375")
+    snap = await collector.collect()
+    assert snap.totals.total_memory_used_bytes == 4 * gb
+    assert snap.totals.total_memory_limit_bytes == 0

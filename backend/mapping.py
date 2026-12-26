@@ -31,6 +31,7 @@ SPECIES_POOL: tuple[FishSpecies, ...] = (
 )
 
 MIN_SIZE_PX = 14.0
+EXITED_MIN_SIZE_PX = 28.0
 MAX_SIZE_PX = 108.0
 WHALE_THRESHOLD_BYTES = 1_500_000_000  # 1.5 GB -> whale silhouette
 
@@ -115,6 +116,7 @@ def compute_appearance(container: ContainerSample) -> FishAppearance:
 
     size_px = memory_to_size_px(container.memory_used_bytes)
     if display_status == "exited":
+        size_px = max(size_px, EXITED_MIN_SIZE_PX)
         speed_factor = 0.0
         tail_freq_hz = 0.0
         bubble_rate = 0.0

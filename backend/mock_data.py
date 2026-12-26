@@ -10,6 +10,7 @@ from backend.models import ContainerSample, TankSnapshot, TankTotals
 
 GB = 1024 * 1024 * 1024
 MB = 1024 * 1024
+HOST_MEMORY_TOTAL_BYTES = 16 * GB
 
 # 34 realistic VPS containers matching a ~16 GB RAM host with Python apps & databases
 _BASE_CONTAINERS: list[dict[str, Any]] = [
@@ -82,7 +83,6 @@ class MockDataGenerator:
         exited = 0
         total_cpu = 0.0
         total_mem = 0
-        total_mem_limit = 0
 
         for idx, spec in enumerate(self._specs):
             phase = idx * 0.73 + elapsed * (0.25 + (idx % 5) * 0.08)
@@ -149,14 +149,13 @@ class MockDataGenerator:
                 unhealthy += 1
             total_cpu += cpu
             total_mem += mem_used
-            total_mem_limit += mem_limit
 
         totals = TankTotals(
             containers_running=running,
             containers_total=len(containers),
             total_cpu_percent=round(total_cpu, 2),
             total_memory_used_bytes=total_mem,
-            total_memory_limit_bytes=total_mem_limit,
+            total_memory_limit_bytes=HOST_MEMORY_TOTAL_BYTES,
             unhealthy_count=unhealthy,
             restarting_count=restarting,
             exited_count=exited,

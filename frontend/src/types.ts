@@ -88,6 +88,7 @@ export interface FishEntity {
   matchesFilter: boolean;
   selected: boolean;
   hovered: boolean;
+  homeX?: number;
   homeY?: number;
 }
 

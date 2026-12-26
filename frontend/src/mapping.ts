@@ -18,6 +18,7 @@ const PALETTES: ReadonlyArray<readonly [string, string, string]> = [
 const SPECIES_POOL: readonly FishSpecies[] = ['round', 'puffer', 'clown', 'tang', 'guppy', 'angler'];
 
 export const MIN_SIZE_PX = 14;
+export const EXITED_MIN_SIZE_PX = 28;
 export const MAX_SIZE_PX = 108;
 export const WHALE_THRESHOLD_BYTES = 1_500_000_000;
 
@@ -73,7 +74,7 @@ export function fallbackAppearance(sample: ContainerSample): FishAppearance {
       secondary_color: '#94a3b8',
       fin_color: '#475569',
       stripe_count: (h >>> 16) % 4,
-      size_px: memoryToSizePx(sample.memory_used_bytes),
+      size_px: Math.max(memoryToSizePx(sample.memory_used_bytes), EXITED_MIN_SIZE_PX),
       speed_factor: 0,
       tail_freq_hz: 0,
       bubble_rate: 0,

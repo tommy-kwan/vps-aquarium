@@ -20,6 +20,8 @@ def test_health_and_snapshot_endpoints() -> None:
         assert data["totals"]["unhealthy_count"] >= 1
         assert data["totals"]["exited_count"] >= 1
         assert data["totals"]["restarting_count"] >= 1
+        assert data["totals"]["total_memory_limit_bytes"] == 16 * 1024 * 1024 * 1024
+        assert data["totals"]["total_memory_used_bytes"] <= data["totals"]["total_memory_limit_bytes"]
 
         # Whale exists and is unmistakably the biggest container
         by_mem = sorted(data["containers"], key=lambda c: c["memory_used_bytes"], reverse=True)

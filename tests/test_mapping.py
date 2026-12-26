@@ -73,6 +73,7 @@ def test_exited_container_is_grey_and_still() -> None:
     )
     a = compute_appearance(sample)
     assert a.display_status == "exited"
+    assert a.size_px >= 28.0
     assert a.speed_factor == 0.0
     assert a.tail_freq_hz == 0.0
     assert a.bubble_rate == 0.0
