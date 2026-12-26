@@ -2,13 +2,19 @@
 
 A playful, self-hosted, **read-only** web app that turns your Docker containers into cute animated fish in a live aquarium. Glance at the tank to spot which containers are huge, busy, unhealthy, restarting, or quietly sleeping — then click any fish for exact numbers and 1-hour sparklines.
 
-## Quick start (Zero-config demo)
+## Quick start
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:8080`. Within seconds you will see 34 mock containers swimming in the tank:
+Open `http://127.0.0.1:8080` (or your configured `AQUARIUM_PORT`). By default it runs in read-only **proxy mode** via `docker-socket-proxy`. To run with mock data instead:
+
+```bash
+AQUARIUM_MODE=mock docker compose up -d --build
+```
+
+In mock mode you will see 34 containers swimming in the tank:
 - **1 × ~3 GB whale** (`postgres-main`)
 - **1 × unhealthy** (`billing-worker` — upside-down, dizzy, red `!` badge)
 - **1 × exited** (`legacy-importer` — grey, X-eyes, resting on the sand)
@@ -53,10 +59,10 @@ npm run dev
 
 ## Connecting a real VPS safely
 
-**Recommended default: read-only `docker-socket-proxy` on an internal Docker network** (see `docker-compose.prod.yml`):
+**Recommended default: read-only `docker-socket-proxy` on an internal Docker network** (configured in `docker-compose.yml`):
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d
+docker compose up -d --build
 ```
 
 - The web app **never** mounts `/var/run/docker.sock`.
