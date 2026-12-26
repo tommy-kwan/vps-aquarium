@@ -1,0 +1,33 @@
+services:
+  aquarium:
+    build: .
+    container_name: vps-aquarium-demo
+    restart: unless-stopped
+    environment:
+      AQUARIUM_MODE: mock
+      AQUARIUM_DB_PATH: /data/aquarium.db
+      MOCK_CONTAINER_COUNT: "34"
+    volumes:
+      - aquarium-data:/data
+    ports:
+      # Localhost-only by default — put behind Tailscale or an auth reverse proxy before exposing
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.50"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  aquarium-data:

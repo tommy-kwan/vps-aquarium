@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>VPS Aquarium</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="tank-header" id="tank-header">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>VPS Aquarium</h1>
+          <span class="badge-mode" id="badge-mode">DEMO</span>
+          <span class="badge-stale hidden" id="badge-stale" role="alert">STALE DATA</span>
+          <span class="badge-history hidden" id="badge-history">HISTORY</span>
+        </div>
+        <div class="totals" id="totals-bar" aria-live="polite">
+          <div class="stat"><span class="stat-label">Running</span><span class="stat-value" id="stat-running">—</span></div>
+          <div class="stat"><span class="stat-label">CPU</span><span class="stat-value" id="stat-cpu">—</span></div>
+          <div class="stat"><span class="stat-label">Memory</span><span class="stat-value" id="stat-mem">—</span></div>
+          <div class="stat"><span class="stat-label">Unhealthy</span><span class="stat-value stat-danger" id="stat-unhealthy">—</span></div>
+          <div class="stat"><span class="stat-label">Updated</span><span class="stat-value" id="stat-updated">—</span></div>
+        </div>
+      </header>
+
+      <div class="toolbar">
+        <div class="filter-chips" role="group" aria-label="Filter containers">
+          <button class="chip active" data-filter="all">All</button>
+          <button class="chip" data-filter="healthy">Healthy</button>
+          <button class="chip" data-filter="unhealthy">Unhealthy</button>
+          <button class="chip" data-filter="exited">Exited</button>
+          <button class="chip" data-filter="big">Big eaters</button>
+        </div>
+
+        <input type="search" id="search-input" class="search-input" placeholder="Search fish…" aria-label="Search containers" />
+
+        <div class="actions">
+          <button class="btn" id="btn-feed" title="Purely cosmetic — drops food pellets without touching any container">Feed</button>
+          <button class="btn" id="btn-labels" aria-pressed="true">Labels</button>
+          <button class="btn" id="btn-pause" aria-pressed="false">Pause</button>
+          <button class="btn" id="btn-lighting" title="Cycle Auto (HK time) / Day / Night">Auto ☀</button>
+          <button class="btn" id="btn-snapshot" title="Download PNG snapshot of the tank">Snapshot</button>
+          <button class="btn" id="btn-guest" aria-pressed="false" title="Hide exact resource numbers for sharing">Guest</button>
+        </div>
+      </div>
+
+      <main class="tank-stage" id="tank-stage">
+        <canvas id="tank-canvas" aria-label="Interactive Docker container aquarium"></canvas>
+        <div class="hover-tooltip hidden" id="hover-tooltip" role="tooltip"></div>
+        <div class="feed-toast hidden" id="feed-toast">Cosmetic pellets dropped — no real containers were touched!</div>
+
+        <aside class="detail-panel hidden" id="detail-panel" aria-label="Container details">
+          <div class="panel-header">
+            <div>
+              <h2 id="panel-name">—</h2>
+              <p class="panel-image" id="panel-image">—</p>
+            </div>
+            <div class="panel-header-actions">
+              <button class="btn-icon" id="btn-favorite" title="Toggle favorite" aria-label="Toggle favorite">☆</button>
+              <button class="btn-icon" id="btn-close-panel" title="Close" aria-label="Close detail panel">✕</button>
+            </div>
+          </div>
+
+          <div class="panel-status-row">
+            <span class="status-pill" id="panel-status">—</span>
+            <span class="age-pill" id="panel-uptime">—</span>
+            <span class="age-pill" id="panel-restarts">0 restarts</span>
+          </div>
+
+          <div class="nickname-row">
+            <input type="text" id="nickname-input" maxlength="40" placeholder="Give this fish a local nickname…" aria-label="Fish nickname" />
+            <button class="btn btn-sm" id="btn-save-nickname">Save</button>
+          </div>
+
+          <dl class="metrics-grid">
+            <div><dt>CPU</dt><dd id="panel-cpu">—</dd></div>
+            <div><dt>Memory</dt><dd id="panel-mem">—</dd></div>
+            <div><dt>Network RX/TX</dt><dd id="panel-net">—</dd></div>
+            <div><dt>Block I/O</dt><dd id="panel-blk">—</dd></div>
+          </dl>
+
+          <div class="sparkline-section">
+            <div class="sparkline-label">1h CPU %</div>
+            <canvas id="spark-cpu" width="280" height="44"></canvas>
+            <div class="sparkline-label">1h Memory</div>
+            <canvas id="spark-mem" width="280" height="44"></canvas>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="timeline-bar">
+        <span class="timeline-label" id="timeline-label">LIVE</span>
+        <input type="range" id="timeline-scrubber" min="0" max="100" value="100" step="1" aria-label="24-hour history timeline" />
+        <button class="btn btn-sm hidden" id="btn-back-live">Back to live</button>
+        <span class="hint">Double-click glass to startle • Click water to feed • Read-only</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
