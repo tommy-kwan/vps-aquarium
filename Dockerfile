@@ -25,6 +25,6 @@ ENV AQUARIUM_HOST=0.0.0.0 \
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"
+  CMD python -c "import os, urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('AQUARIUM_PORT', '8080')}/healthz\")"
 
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "exec uvicorn backend.main:app --host \"${AQUARIUM_HOST:-0.0.0.0}\" --port \"${AQUARIUM_PORT:-8080}\""]

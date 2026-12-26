@@ -5,15 +5,16 @@ services:
     restart: unless-stopped
     environment:
       AQUARIUM_MODE: mock
+      AQUARIUM_PORT: "${AQUARIUM_PORT:-8080}"
       AQUARIUM_DB_PATH: /data/aquarium.db
       MOCK_CONTAINER_COUNT: "34"
     volumes:
       - aquarium-data:/data
     ports:
       # Localhost-only by default — put behind Tailscale or an auth reverse proxy before exposing
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${AQUARIUM_PORT:-8080}:${AQUARIUM_PORT:-8080}"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('AQUARIUM_PORT', '8080')}/healthz\")"]
       interval: 30s
       timeout: 5s
       retries: 3
